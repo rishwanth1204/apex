@@ -747,7 +747,7 @@ function AddSubjectModal({ onClose, onCreated }) {
     setLoading(true); setError("");
     try {
       const result = await api.createSubject(name, color, icon);
-      onCreated(result.subject);
+      await onCreated(result.subject);
       onClose();
     } catch (err) {
       setError(err.message);
@@ -1034,13 +1034,13 @@ export default function App() {
     api.getWeekly().then(res => setWeekly(res.weekly)).catch(console.error);
   }
 
-  function handleSubjectCreated(sub) {
+  async function handleSubjectCreated(sub) {
     setSubjects(prev => [...prev, sub]);
-    setConceptsMap(prev => ({ ...prev, [sub.id]: [] }));
     // Auto-navigate to the new subject
     setActiveSubject(sub);
     setActiveTab("subject");
     setSelectedConcept(null);
+    await loadConcepts(sub.id);
   }
 
   function handleConceptCreated(concept, subjectId) {

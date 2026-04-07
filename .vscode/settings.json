@@ -1,20 +1,3 @@
 {
-    "sqltools.connections": [
-        {
-            "pgOptions": {
-                "ssl": {
-                    "rejectUnauthorized": false
-                }
-            },
-            "ssh": "Disabled",
-            "previewLimit": 50,
-            "server": "dpg-d6e1tmtm5p6s73fi1k5g-a.singapore-postgres.render.com",
-            "port": 5432,
-            "driver": "PostgreSQL",
-            "name": "APEX DB",
-            "database": "apex_db_m3zz",
-            "username": "apex_db_m3zz_user",
-            "password": "XlwNIWgaBlnzwokIVuGrhlJipNxXAGY0"
-        }
-    ]
+    "sqltools.connections": []
 }

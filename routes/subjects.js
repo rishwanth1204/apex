@@ -18,6 +18,27 @@ const {
   badRequest,
 } = require("../middleware/validation");
 
+function parseConceptList(text, max = 4) {
+  if (!text) return [];
+  return text
+    .replace(/\r\n/g, "\n")
+    .replace(/[\u2022•*-]\s*/g, "")
+    .split(/[\n,;]+/)
+    .map((item) => item.trim())
+    .filter(Boolean)
+    .slice(0, max);
+}
+
+function buildFallbackConcepts(subjectName, max = 4) {
+  const normalized = subjectName.trim();
+  return [
+    `Introduction to ${normalized}`,
+    `Core principles of ${normalized}`,
+    `${normalized} practice and application`,
+    `Advanced ${normalized} topics`,
+  ].slice(0, max);
+}
+
 const router = express.Router();
 router.use(authMiddleware);
 
@@ -63,23 +84,18 @@ router.post("/", async (req, res) => {
     const result = insertSubject(req.userId, name.trim(), color, icon.trim());
     const subjectId = result.id;
 
-    // 2. Generate 3-6 concepts using AI
+    // 2. Generate exactly 4 concepts using AI
     let aiConcepts = [];
     try {
-      const aiPrompt = `List 3 to 6 key concepts or topics that are fundamental to the subject: ${name}. Return only a comma-separated list of concept names, no explanations.`;
+      const aiPrompt = `List exactly 4 important topics for the subject \"${name}\". Return only the topic names, no numbering, no explanations, and separate them with commas.`;
       const aiResponse = await callExternalAssistant({ message: aiPrompt });
-      if (aiResponse) {
-        // Parse comma-separated or line-separated concepts
-        aiConcepts = aiResponse
-          .replace(/\n/g, ",")
-          .split(",")
-          .map(s => s.trim())
-          .filter(Boolean)
-          .slice(0, 6);
-        if (aiConcepts.length < 3) aiConcepts = [];
-      }
+      aiConcepts = parseConceptList(aiResponse, 4);
     } catch (e) {
       console.error("AI concept generation failed:", e);
+    }
+
+    if (aiConcepts.length < 4) {
+      aiConcepts = buildFallbackConcepts(name, 4);
     }
 
     // 3. Insert concepts into DB

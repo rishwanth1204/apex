@@ -7,13 +7,15 @@ services:
     rootDir: .
     buildCommand: npm install
     startCommand: node server.js
+    disk:
+      name: apex-db
+      mountPath: /var/data
+      sizeGB: 1
     envVars:
-      - key: DATABASE_URL
-        sync: false          # Set this in Render dashboard → paste your Render DB connection string
       - key: JWT_SECRET
-        sync: false          # Set this in Render dashboard → any long random string
+        value: your-super-secret-key-change-this-on-render
       - key: FRONTEND_URL
-        sync: false          # Set this in Render dashboard → your Vercel URL e.g. https://apex-tracker.vercel.app
+        value: https://apex-tracker.vercel.app
       - key: NODE_ENV
         value: production
       - key: PORT

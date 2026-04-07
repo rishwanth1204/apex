@@ -14,11 +14,11 @@ router.post("/register", async (req, res) => {
     if (!name || !email || !password)
       return res.status(400).json({ error: "name, email and password are required" });
 
-    const existing = await getUserByEmail(email);
+    const existing = getUserByEmail(email);
     if (existing) return res.status(409).json({ error: "Email already in use" });
 
     const hashed = await bcrypt.hash(password, 10);
-    const user = await insertUser(name, email, hashed);
+    const user = insertUser(name, email, hashed);
     const token = signToken({ id: user.id });
     res.status(201).json({ token });
   } catch (err) {
@@ -34,7 +34,7 @@ router.post("/login", async (req, res) => {
     if (!email || !password)
       return res.status(400).json({ error: "email and password are required" });
 
-    const user = await getUserByEmail(email);
+    const user = getUserByEmail(email);
     if (!user) return res.status(401).json({ error: "Invalid credentials" });
 
     const match = await bcrypt.compare(password, user.password);
@@ -57,11 +57,11 @@ router.post("/login", async (req, res) => {
       newStreak = 1; // first ever login
     }
 
-    await updateStreak(newStreak, todayStr, user.id);
+    updateStreak(newStreak, todayStr, user.id);
     // ─────────────────────────────────────────────────────────────
 
     const token = signToken({ id: user.id });
-    const updatedUser = await getUserById(user.id);
+    const updatedUser = getUserById(user.id);
     res.json({ token, user: updatedUser });
   } catch (err) {
     console.error(err);
@@ -72,7 +72,7 @@ router.post("/login", async (req, res) => {
 // GET /api/auth/me
 router.get("/me", authMiddleware, async (req, res) => {
   try {
-    const user = await getUserById(req.userId);
+    const user = getUserById(req.userId);
     if (!user) return res.status(404).json({ error: "User not found" });
     res.json(user);
   } catch (err) {
@@ -86,7 +86,7 @@ router.put("/profile-pic", authMiddleware, async (req, res) => {
   try {
     const { profile_pic } = req.body;
     if (!profile_pic) return res.status(400).json({ error: "profile_pic is required" });
-    await updateProfilePic(req.userId, profile_pic);
+    updateProfilePic(req.userId, profile_pic);
     res.json({ success: true });
   } catch (err) {
     console.error(err);
@@ -107,12 +107,12 @@ router.post("/google", async (req, res) => {
     });
     const { name, email, picture } = ticket.getPayload();
 
-    const userRow = await upsertGoogleUser(name, email, picture);
+    const userRow = upsertGoogleUser(name, email, picture);
 
     // Streak logic (same as /login)
     const now = new Date();
     const todayStr = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,"0")}-${String(now.getDate()).padStart(2,"0")}`;
-    const full = await getUserById(userRow.id);
+    const full = getUserById(userRow.id);
     const lastLogin = full ? full.last_login_date : null;
     let newStreak = (full && full.streak) ? full.streak : 0;
 
@@ -126,10 +126,10 @@ router.post("/google", async (req, res) => {
     } else {
       newStreak = 1;
     }
-    await updateStreak(newStreak, todayStr, userRow.id);
+    updateStreak(newStreak, todayStr, userRow.id);
 
     const token = signToken({ id: userRow.id });
-    const updatedUser = await getUserById(userRow.id);
+    const updatedUser = getUserById(userRow.id);
     res.json({ token, user: updatedUser });
   } catch (err) {
     console.error(err);

@@ -1,70 +1,66 @@
-const { Pool } = require("pg");
+const Database = require("better-sqlite3");
+const path = require("path");
 
-const pool = new Pool({
-  connectionString: process.env.DATABASE_URL,
-  ssl: { rejectUnauthorized: false },
-});
+// Use persistent disk on Render, local db folder otherwise
+const dbDir = process.env.NODE_ENV === "production" ? "/var/data" : __dirname;
+const dbPath = path.join(dbDir, "apex.db");
+const db = new Database(dbPath);
+
+// Enable foreign keys
+db.pragma("foreign_keys = ON");
 
 // ─── Schema Init ───────────────────────────────────────────────────────────────
 
-async function initDB() {
-  await pool.query(`
+function initDB() {
+  db.exec(`
     CREATE TABLE IF NOT EXISTS users (
-      id              SERIAL PRIMARY KEY,
+      id              INTEGER PRIMARY KEY AUTOINCREMENT,
       name            TEXT    NOT NULL,
       email           TEXT    NOT NULL UNIQUE,
-      password        TEXT    NOT NULL,
+      password        TEXT,
       streak          INTEGER DEFAULT 0,
       last_login_date TEXT    DEFAULT NULL,
-      created_at      TIMESTAMP DEFAULT NOW()
+      profile_pic     TEXT    DEFAULT NULL,
+      role            TEXT    DEFAULT 'student',
+      created_at      DATETIME DEFAULT CURRENT_TIMESTAMP
     )
   `);
 
-  await pool.query(`
+  db.exec(`
     CREATE TABLE IF NOT EXISTS subjects (
-      id         SERIAL PRIMARY KEY,
+      id         INTEGER PRIMARY KEY AUTOINCREMENT,
       user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       name       TEXT    NOT NULL,
       color      TEXT    NOT NULL DEFAULT '#E8C547',
       icon       TEXT    NOT NULL DEFAULT '◎',
-      created_at TIMESTAMP DEFAULT NOW()
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
     )
   `);
 
-  await pool.query(`
+  db.exec(`
     CREATE TABLE IF NOT EXISTS concepts (
-      id          SERIAL PRIMARY KEY,
+      id          INTEGER PRIMARY KEY AUTOINCREMENT,
       subject_id  INTEGER NOT NULL REFERENCES subjects(id) ON DELETE CASCADE,
       name        TEXT    NOT NULL,
       mastery     INTEGER NOT NULL DEFAULT 0 CHECK(mastery BETWEEN 0 AND 100),
       status      TEXT    NOT NULL DEFAULT 'new'
                           CHECK(status IN ('new','learning','struggling','mastered')),
-      created_at  TIMESTAMP DEFAULT NOW(),
-      updated_at  TIMESTAMP DEFAULT NOW()
+      created_at  DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updated_at  DATETIME DEFAULT CURRENT_TIMESTAMP
     )
   `);
 
-  await pool.query(`
+  db.exec(`
     CREATE TABLE IF NOT EXISTS study_sessions (
-      id          SERIAL PRIMARY KEY,
+      id          INTEGER PRIMARY KEY AUTOINCREMENT,
       user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       concept_id  INTEGER NOT NULL REFERENCES concepts(id) ON DELETE CASCADE,
       duration    INTEGER NOT NULL DEFAULT 0,
       score       INTEGER NOT NULL DEFAULT 0 CHECK(score BETWEEN 0 AND 100),
       notes       TEXT DEFAULT '',
-      studied_at  TIMESTAMP DEFAULT NOW()
+      studied_at  DATETIME DEFAULT CURRENT_TIMESTAMP
     )
   `);
-
-  // Add profile_pic column if it doesn't exist (safe migration)
-  await pool.query(`
-    ALTER TABLE users ADD COLUMN IF NOT EXISTS profile_pic TEXT DEFAULT NULL
-  `);
-
-  // Allow Google-only users (no password)
-  await pool.query(`
-    ALTER TABLE users ALTER COLUMN password DROP NOT NULL
-  `).catch(() => {}); // ignore if already nullable
 
   console.log("✅ Database tables ready");
 }
@@ -78,205 +74,279 @@ function masteryToStatus(mastery) {
   return "new";
 }
 
-async function getUserByEmail(email) {
-  const { rows } = await pool.query("SELECT * FROM users WHERE email = $1", [email]);
-  return rows[0] || null;
+function getUserByEmail(email) {
+  const stmt = db.prepare("SELECT * FROM users WHERE email = ?");
+  return stmt.get(email) || null;
 }
 
-async function getUserById(id) {
-  const { rows } = await pool.query(
-    "SELECT id, name, email, streak, last_login_date, profile_pic, created_at FROM users WHERE id = $1",
-    [id]
+function getUserById(id) {
+  const stmt = db.prepare(
+    "SELECT id, name, email, role, streak, last_login_date, profile_pic, created_at FROM users WHERE id = ?"
   );
-  return rows[0] || null;
+  return stmt.get(id) || null;
 }
 
-async function updateProfilePic(userId, profilePic) {
-  await pool.query(
-    "UPDATE users SET profile_pic = $1 WHERE id = $2",
-    [profilePic, userId]
-  );
+function getAllUsersWithStats() {
+  const stmt = db.prepare(`
+    SELECT
+       u.id,
+       u.name,
+       u.email,
+       u.role,
+       u.streak,
+       u.created_at,
+       COUNT(DISTINCT s.id)  AS subject_count,
+       COUNT(DISTINCT c.id)  AS concept_count,
+       COUNT(DISTINCT ss.id) AS session_count,
+       COALESCE(SUM(ss.duration), 0) AS total_minutes
+     FROM users u
+     LEFT JOIN subjects s ON s.user_id = u.id
+     LEFT JOIN concepts c ON c.subject_id = s.id
+     LEFT JOIN study_sessions ss ON ss.user_id = u.id
+     GROUP BY u.id
+     ORDER BY u.created_at DESC
+  `);
+  return stmt.all();
 }
 
-async function insertUser(name, email, password) {
-  const { rows } = await pool.query(
-    "INSERT INTO users (name, email, password) VALUES ($1, $2, $3) RETURNING id",
-    [name, email, password]
-  );
-  return rows[0];
+function updateProfilePic(userId, profilePic) {
+  const stmt = db.prepare("UPDATE users SET profile_pic = ? WHERE id = ?");
+  stmt.run(profilePic, userId);
 }
 
-async function upsertGoogleUser(name, email, profilePic) {
-  const existing = await getUserByEmail(email);
+function insertUser(name, email, password) {
+  const stmt = db.prepare("INSERT INTO users (name, email, password) VALUES (?, ?, ?)");
+  const result = stmt.run(name, email, password);
+  return { id: result.lastInsertRowid };
+}
+
+function upsertUser(name, email, password, role) {
+  const stmt = db.prepare("INSERT INTO users (name, email, password, role) VALUES (?, ?, ?, ?)");
+  const result = stmt.run(name, email, password, role);
+  return { id: result.lastInsertRowid };
+}
+
+function upsertGoogleUser(name, email, profilePic) {
+  const existing = getUserByEmail(email);
   if (existing) {
-    // Update name/pic in case they changed
-    await pool.query(
-      "UPDATE users SET name = $1, profile_pic = COALESCE($2, profile_pic) WHERE id = $3",
-      [name, profilePic, existing.id]
+    const stmt = db.prepare(
+      "UPDATE users SET name = ?, profile_pic = COALESCE(?, profile_pic) WHERE id = ?"
     );
+    stmt.run(name, profilePic, existing.id);
     return existing;
   }
-  const { rows } = await pool.query(
-    "INSERT INTO users (name, email, profile_pic) VALUES ($1, $2, $3) RETURNING id",
-    [name, email, profilePic]
-  );
-  return rows[0];
+  const stmt = db.prepare("INSERT INTO users (name, email, profile_pic) VALUES (?, ?, ?)");
+  const result = stmt.run(name, email, profilePic);
+  return { id: result.lastInsertRowid };
 }
 
-async function updateStreak(streak, lastLoginDate, id) {
-  await pool.query(
-    "UPDATE users SET streak = $1, last_login_date = $2 WHERE id = $3",
-    [streak, lastLoginDate, id]
-  );
+function updateStreak(streak, lastLoginDate, id) {
+  const stmt = db.prepare("UPDATE users SET streak = ?, last_login_date = ? WHERE id = ?");
+  stmt.run(streak, lastLoginDate, id);
 }
 
-async function getSubjectsByUser(userId) {
-  const { rows } = await pool.query(
-    `SELECT s.*,
+function getSubjectsByUser(userId) {
+  const stmt = db.prepare(`
+    SELECT s.*,
             COUNT(c.id) AS concept_count,
             COALESCE(ROUND(AVG(c.mastery)), 0) AS avg_mastery
      FROM subjects s
      LEFT JOIN concepts c ON c.subject_id = s.id
-     WHERE s.user_id = $1
+     WHERE s.user_id = ?
      GROUP BY s.id
-     ORDER BY s.created_at ASC`,
-    [userId]
-  );
-  return rows;
+     ORDER BY s.created_at ASC
+  `);
+  return stmt.all(userId);
 }
 
-async function getConceptsBySubject(subjectId) {
-  const { rows } = await pool.query(
-    `SELECT c.*,
+function getConceptsBySubject(subjectId) {
+  const stmt = db.prepare(`
+    SELECT c.*,
             COUNT(ss.id) AS session_count,
             MAX(ss.studied_at) AS last_studied
      FROM concepts c
      LEFT JOIN study_sessions ss ON ss.concept_id = c.id
-     WHERE c.subject_id = $1
+     WHERE c.subject_id = ?
      GROUP BY c.id
-     ORDER BY c.created_at ASC`,
-    [subjectId]
-  );
-  return rows;
+     ORDER BY c.created_at ASC
+  `);
+  return stmt.all(subjectId);
 }
 
-async function getConceptById(id) {
-  const { rows } = await pool.query("SELECT * FROM concepts WHERE id = $1", [id]);
-  return rows[0] || null;
+function getConceptById(id) {
+  const stmt = db.prepare("SELECT * FROM concepts WHERE id = ?");
+  return stmt.get(id) || null;
 }
 
-async function getSessionsByUser(userId) {
-  const { rows } = await pool.query(
-    `SELECT ss.*, c.name AS concept_name, s.name AS subject_name
+function getSubjectByIdForUser(subjectId, userId) {
+  const stmt = db.prepare("SELECT * FROM subjects WHERE id = ? AND user_id = ?");
+  return stmt.get(subjectId, userId) || null;
+}
+
+function getConceptByIdForUser(conceptId, userId) {
+  const stmt = db.prepare(`
+    SELECT c.*
+     FROM concepts c
+     JOIN subjects s ON s.id = c.subject_id
+     WHERE c.id = ? AND s.user_id = ?
+  `);
+  return stmt.get(conceptId, userId) || null;
+}
+
+function getSessionsByUser(userId) {
+  const stmt = db.prepare(`
+    SELECT ss.*, c.name AS concept_name, s.name AS subject_name
      FROM study_sessions ss
      JOIN concepts c ON c.id = ss.concept_id
      JOIN subjects s ON s.id = c.subject_id
-     WHERE ss.user_id = $1
+     WHERE ss.user_id = ?
      ORDER BY ss.studied_at DESC
-     LIMIT 50`,
-    [userId]
-  );
-  return rows;
+     LIMIT 50
+  `);
+  return stmt.all(userId);
 }
 
-async function getWeeklyActivity(userId) {
-  const { rows } = await pool.query(
-    `SELECT DATE(studied_at) AS day,
+function getWeeklyActivity(userId) {
+  const stmt = db.prepare(`
+    SELECT DATE(studied_at) AS day,
             ROUND(AVG(score)) AS avg_score,
             COUNT(*) AS session_count,
             SUM(duration) AS total_minutes
      FROM study_sessions
-     WHERE user_id = $1
-       AND studied_at >= NOW() - INTERVAL '6 days'
+     WHERE user_id = ?
+       AND studied_at >= datetime('now', '-6 days')
      GROUP BY DATE(studied_at)
-     ORDER BY day ASC`,
-    [userId]
-  );
-  return rows;
+     ORDER BY day ASC
+  `);
+  return stmt.all(userId);
 }
 
-async function getStats(userId) {
-  const { rows } = await pool.query(
-    `SELECT COUNT(DISTINCT ss.id)                         AS total_sessions,
+function getStats(userId) {
+  const stmt = db.prepare(`
+    SELECT COUNT(DISTINCT ss.id)                         AS total_sessions,
             COALESCE(SUM(ss.duration), 0)                AS total_minutes,
             COALESCE(ROUND(AVG(ss.score)), 0)            AS avg_score,
             COUNT(DISTINCT ss.concept_id)                 AS concepts_practiced
      FROM study_sessions ss
-     WHERE ss.user_id = $1`,
-    [userId]
-  );
-  return rows[0];
+     WHERE ss.user_id = ?
+  `);
+  return stmt.get(userId);
 }
 
-async function insertSubject(userId, name, color, icon) {
-  const { rows } = await pool.query(
-    "INSERT INTO subjects (user_id, name, color, icon) VALUES ($1, $2, $3, $4) RETURNING id",
-    [userId, name, color, icon]
+function insertSubject(userId, name, color, icon) {
+  const stmt = db.prepare(
+    "INSERT INTO subjects (user_id, name, color, icon) VALUES (?, ?, ?, ?)"
   );
-  return rows[0];
+  const result = stmt.run(userId, name, color, icon);
+  return { id: result.lastInsertRowid };
 }
 
-async function insertConcept(subjectId, name) {
-  const { rows } = await pool.query(
-    "INSERT INTO concepts (subject_id, name) VALUES ($1, $2) RETURNING id",
-    [subjectId, name]
-  );
-  return rows[0];
+function insertConcept(subjectId, name) {
+  const stmt = db.prepare("INSERT INTO concepts (subject_id, name) VALUES (?, ?)");
+  const result = stmt.run(subjectId, name);
+  return { id: result.lastInsertRowid };
 }
 
-async function insertSession(userId, conceptId, duration, score, notes) {
-  const { rows } = await pool.query(
-    "INSERT INTO study_sessions (user_id, concept_id, duration, score, notes) VALUES ($1, $2, $3, $4, $5) RETURNING id",
-    [userId, conceptId, duration, score, notes]
+function insertSession(userId, conceptId, duration, score, notes) {
+  const stmt = db.prepare(
+    "INSERT INTO study_sessions (user_id, concept_id, duration, score, notes) VALUES (?, ?, ?, ?, ?)"
   );
-  return rows[0];
+  const result = stmt.run(userId, conceptId, duration, score, notes);
+  return { id: result.lastInsertRowid };
 }
 
-async function updateConceptMastery(mastery, status, id) {
-  await pool.query(
-    "UPDATE concepts SET mastery = $1, status = $2, updated_at = NOW() WHERE id = $3",
-    [mastery, status, id]
-  );
+function updateConceptMastery(mastery, status, id) {
+  const stmt = db.prepare("UPDATE concepts SET mastery = ?, status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?");
+  stmt.run(mastery, status, id);
 }
 
-async function updateSubject(name, color, icon, id, userId) {
-  const { rowCount } = await pool.query(
-    "UPDATE subjects SET name = $1, color = $2, icon = $3 WHERE id = $4 AND user_id = $5",
-    [name, color, icon, id, userId]
+function updateSubject(name, color, icon, id, userId) {
+  const stmt = db.prepare(
+    "UPDATE subjects SET name = ?, color = ?, icon = ? WHERE id = ? AND user_id = ?"
   );
-  return rowCount;
+  const result = stmt.run(name, color, icon, id, userId);
+  return result.changes;
 }
 
-async function deleteConcept(id, userId) {
-  const { rowCount } = await pool.query(
-    `DELETE FROM concepts WHERE id = $1
-     AND subject_id IN (SELECT id FROM subjects WHERE user_id = $2)`,
-    [id, userId]
-  );
-  return rowCount;
+function deleteConcept(id, userId) {
+  const stmt = db.prepare(`
+    DELETE FROM concepts WHERE id = ?
+     AND subject_id IN (SELECT id FROM subjects WHERE user_id = ?)
+  `);
+  const result = stmt.run(id, userId);
+  return result.changes;
 }
 
-async function deleteSubject(id, userId) {
-  const { rowCount } = await pool.query(
-    "DELETE FROM subjects WHERE id = $1 AND user_id = $2",
-    [id, userId]
-  );
-  return rowCount;
+function deleteSubject(id, userId) {
+  const stmt = db.prepare("DELETE FROM subjects WHERE id = ? AND user_id = ?");
+  const result = stmt.run(id, userId);
+  return result.changes;
+}
+
+function getAllSubjects() {
+  const stmt = db.prepare(`
+    SELECT s.id, s.name, s.color, s.icon, s.created_at,
+            u.id AS user_id, u.name AS user_name, u.email AS user_email,
+            COUNT(c.id) AS concept_count,
+            COALESCE(ROUND(AVG(c.mastery)), 0) AS avg_mastery
+     FROM subjects s
+     JOIN users u ON u.id = s.user_id
+     LEFT JOIN concepts c ON c.subject_id = s.id
+     GROUP BY s.id, u.id
+     ORDER BY s.created_at DESC
+  `);
+  return stmt.all();
+}
+
+function getAllConcepts() {
+  const stmt = db.prepare(`
+    SELECT c.id, c.name, c.mastery, c.status, c.created_at, c.updated_at,
+            s.id AS subject_id, s.name AS subject_name,
+            u.id AS user_id, u.name AS user_name,
+            COUNT(ss.id) AS session_count
+     FROM concepts c
+     JOIN subjects s ON s.id = c.subject_id
+     JOIN users u ON u.id = s.user_id
+     LEFT JOIN study_sessions ss ON ss.concept_id = c.id
+     GROUP BY c.id, s.id, u.id
+     ORDER BY c.created_at DESC
+  `);
+  return stmt.all();
+}
+
+function getAllSessions() {
+  const stmt = db.prepare(`
+    SELECT ss.id, ss.duration, ss.score, ss.notes, ss.studied_at,
+            u.id AS user_id, u.name AS user_name,
+            c.id AS concept_id, c.name AS concept_name,
+            s.id AS subject_id, s.name AS subject_name
+     FROM study_sessions ss
+     JOIN users u ON u.id = ss.user_id
+     JOIN concepts c ON c.id = ss.concept_id
+     JOIN subjects s ON s.id = c.subject_id
+     ORDER BY ss.studied_at DESC
+     LIMIT 200
+  `);
+  return stmt.all();
 }
 
 module.exports = {
-  pool,
+  db,
   initDB,
   masteryToStatus,
   getUserByEmail,
   getUserById,
+  getAllUsersWithStats,
   insertUser,
+  upsertUser,
   upsertGoogleUser,
   updateStreak,
   updateProfilePic,
   getSubjectsByUser,
+  getSubjectByIdForUser,
   getConceptsBySubject,
   getConceptById,
+  getConceptByIdForUser,
   getSessionsByUser,
   getWeeklyActivity,
   getStats,
@@ -287,4 +357,7 @@ module.exports = {
   updateSubject,
   deleteConcept,
   deleteSubject,
+  getAllSubjects,
+  getAllConcepts,
+  getAllSessions,
 };

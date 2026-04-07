@@ -1,0 +1,162 @@
+{
+  "info": {
+    "_postman_id": "8ea0f9f8-f953-4ce2-8d22-95acaac4f0ea",
+    "name": "APEX Tracker API",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Auth - Register",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "url": "{{baseUrl}}/api/auth/register",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"Student One\",\n  \"email\": \"student1@example.com\",\n  \"password\": \"Password1!\"\n}"
+        }
+      }
+    },
+    {
+      "name": "Auth - Login",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "url": "{{baseUrl}}/api/auth/login",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"student1@example.com\",\n  \"password\": \"Password1!\"\n}"
+        }
+      }
+    },
+    {
+      "name": "Auth - Me",
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+        "url": "{{baseUrl}}/api/auth/me"
+      }
+    },
+    {
+      "name": "Subjects - List",
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+        "url": "{{baseUrl}}/api/subjects"
+      }
+    },
+    {
+      "name": "Subjects - Create",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{token}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "url": "{{baseUrl}}/api/subjects",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"Programming Fundamentals\",\n  \"color\": \"#4ECDC4\",\n  \"icon\": \"</>\"\n}"
+        }
+      }
+    },
+    {
+      "name": "Subjects - Update",
+      "request": {
+        "method": "PUT",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{token}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "url": "{{baseUrl}}/api/subjects/{{subjectId}}",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"Programming Basics\",\n  \"color\": \"#818CF8\",\n  \"icon\": \"{}\"\n}"
+        }
+      }
+    },
+    {
+      "name": "Subjects - Delete",
+      "request": {
+        "method": "DELETE",
+        "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+        "url": "{{baseUrl}}/api/subjects/{{subjectId}}"
+      }
+    },
+    {
+      "name": "Concepts - Create",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{token}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "url": "{{baseUrl}}/api/concepts",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"subject_id\": {{subjectId}},\n  \"name\": \"Variables\"\n}"
+        }
+      }
+    },
+    {
+      "name": "Concepts - Mastery Update",
+      "request": {
+        "method": "PATCH",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{token}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "url": "{{baseUrl}}/api/concepts/{{conceptId}}/mastery",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"mastery\": 75\n}"
+        }
+      }
+    },
+    {
+      "name": "Concepts - Delete",
+      "request": {
+        "method": "DELETE",
+        "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+        "url": "{{baseUrl}}/api/concepts/{{conceptId}}"
+      }
+    },
+    {
+      "name": "Sessions - Log",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{token}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "url": "{{baseUrl}}/api/sessions",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"concept_id\": {{conceptId}},\n  \"score\": 88,\n  \"duration\": 40,\n  \"notes\": \"Strong progress\"\n}"
+        }
+      }
+    },
+    {
+      "name": "Sessions - Weekly",
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+        "url": "{{baseUrl}}/api/sessions/weekly"
+      }
+    },
+    {
+      "name": "Sessions - Stats",
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+        "url": "{{baseUrl}}/api/sessions/stats"
+      }
+    }
+  ],
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:4000" },
+    { "key": "token", "value": "" },
+    { "key": "subjectId", "value": "1" },
+    { "key": "conceptId", "value": "1" }
+  ]
+}

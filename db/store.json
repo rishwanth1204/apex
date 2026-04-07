@@ -1,0 +1,73 @@
+{
+  "seq": {
+    "users": 2,
+    "subjects": 2,
+    "concepts": 2,
+    "study_sessions": 0,
+    "tasks": 0
+  },
+  "users": [
+    {
+      "id": 1,
+      "name": "Store Test",
+      "email": "store.test@example.com",
+      "password": "$2b$10$t5mhYV1pM13ZSpce6FsftuwctpiqEDY46vWWFBr3HALbiL2hBui2a",
+      "role": "student",
+      "streak": 1,
+      "last_login_date": "2026-03-10",
+      "profile_pic": null,
+      "created_at": "2026-03-10T06:25:18.618Z"
+    },
+    {
+      "id": 2,
+      "name": "MANISH",
+      "email": "tm745242@gmail.com",
+      "password": "$2b$10$vaiumv0Wf.h5FKU1lrSdGOioBgCORy/1jVDR8zwxr5b1Pp8Rsvff6",
+      "role": "student",
+      "streak": 1,
+      "last_login_date": "2026-03-13",
+      "profile_pic": null,
+      "created_at": "2026-03-10T08:53:47.419Z"
+    }
+  ],
+  "subjects": [
+    {
+      "id": 1,
+      "user_id": 2,
+      "name": "DATA STRUCTURE",
+      "color": "#E8C547",
+      "icon": "</>",
+      "created_at": "2026-03-10T08:54:14.914Z"
+    },
+    {
+      "id": 2,
+      "user_id": 2,
+      "name": "OPERATING SYSTEM",
+      "color": "#818CF8",
+      "icon": "</>",
+      "created_at": "2026-03-10T08:54:28.912Z"
+    }
+  ],
+  "concepts": [
+    {
+      "id": 1,
+      "subject_id": 1,
+      "name": "PRIMITIVE",
+      "mastery": 0,
+      "status": "new",
+      "created_at": "2026-03-10T08:55:05.494Z",
+      "updated_at": "2026-03-10T08:55:05.494Z"
+    },
+    {
+      "id": 2,
+      "subject_id": 1,
+      "name": "NON PREMITIVE",
+      "mastery": 0,
+      "status": "new",
+      "created_at": "2026-03-10T08:55:17.495Z",
+      "updated_at": "2026-03-10T08:55:17.495Z"
+    }
+  ],
+  "study_sessions": [],
+  "tasks": []
+}

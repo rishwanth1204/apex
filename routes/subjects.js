@@ -2,19 +2,29 @@ const express = require("express");
 const {
   getSubjectsByUser,
   getConceptsBySubject,
+  getSubjectByIdForUser,
   insertSubject,
+  insertConcept,
   updateSubject,
   deleteSubject,
 } = require("../db/database");
+// For AI concept generation
+const { callExternalAssistant } = require("./assistant");
 const { authMiddleware } = require("../middleware/auth");
+const {
+  isNonEmptyString,
+  parsePositiveInt,
+  isHexColor,
+  badRequest,
+} = require("../middleware/validation");
 
 const router = express.Router();
 router.use(authMiddleware);
 
-// GET /api/subjects — list all subjects (with concept counts)
+// GET /api/subjects - list all subjects (with concept counts)
 router.get("/", async (req, res) => {
   try {
-    const subjects = await getSubjectsByUser(req.userId);
+    const subjects = getSubjectsByUser(req.userId);
     res.json({ subjects });
   } catch (err) {
     console.error(err);
@@ -25,7 +35,13 @@ router.get("/", async (req, res) => {
 // GET /api/subjects/:id/concepts
 router.get("/:id/concepts", async (req, res) => {
   try {
-    const concepts = await getConceptsBySubject(req.params.id);
+    const subjectId = parsePositiveInt(req.params.id);
+    if (!subjectId) return badRequest(res, "Invalid subject id");
+
+    const subject = getSubjectByIdForUser(subjectId, req.userId);
+    if (!subject) return res.status(404).json({ error: "Subject not found or not yours" });
+
+    const concepts = getConceptsBySubject(subjectId);
     res.json({ concepts });
   } catch (err) {
     console.error(err);
@@ -36,12 +52,50 @@ router.get("/:id/concepts", async (req, res) => {
 // POST /api/subjects
 router.post("/", async (req, res) => {
   try {
-    const { name, color = "#E8C547", icon = "◎" } = req.body;
-    if (!name) return res.status(400).json({ error: "name is required" });
+    const { name, color = "#E8C547", icon = "</>" } = req.body;
+    if (!isNonEmptyString(name, { min: 2, max: 80 })) {
+      return badRequest(res, "name is required");
+    }
+    if (!isHexColor(color)) return badRequest(res, "color must be a valid hex code");
+    if (!isNonEmptyString(icon, { min: 1, max: 10 })) return badRequest(res, "icon is required");
 
-    const result = await insertSubject(req.userId, name, color, icon);
+    // 1. Create the subject
+    const result = insertSubject(req.userId, name.trim(), color, icon.trim());
+    const subjectId = result.id;
+
+    // 2. Generate 3-6 concepts using AI
+    let aiConcepts = [];
+    try {
+      const aiPrompt = `List 3 to 6 key concepts or topics that are fundamental to the subject: ${name}. Return only a comma-separated list of concept names, no explanations.`;
+      const aiResponse = await callExternalAssistant({ message: aiPrompt });
+      if (aiResponse) {
+        // Parse comma-separated or line-separated concepts
+        aiConcepts = aiResponse
+          .replace(/\n/g, ",")
+          .split(",")
+          .map(s => s.trim())
+          .filter(Boolean)
+          .slice(0, 6);
+        if (aiConcepts.length < 3) aiConcepts = [];
+      }
+    } catch (e) {
+      console.error("AI concept generation failed:", e);
+    }
+
+    // 3. Insert concepts into DB
+    const createdConcepts = [];
+    for (const conceptName of aiConcepts) {
+      try {
+        const concept = insertConcept(subjectId, conceptName);
+        createdConcepts.push({ id: concept.id, name: conceptName });
+      } catch (e) {
+        // skip duplicates or errors
+      }
+    }
+
     res.status(201).json({
-      subject: { id: result.id, user_id: req.userId, name, color, icon },
+      subject: { id: subjectId, user_id: req.userId, name: name.trim(), color, icon: icon.trim() },
+      concepts: createdConcepts,
     });
   } catch (err) {
     console.error(err);
@@ -53,9 +107,16 @@ router.post("/", async (req, res) => {
 router.put("/:id", async (req, res) => {
   try {
     const { name, color, icon } = req.body;
-    const rowCount = await updateSubject(name, color, icon, req.params.id, req.userId);
-    if (rowCount === 0)
+    const subjectId = parsePositiveInt(req.params.id);
+    if (!subjectId) return badRequest(res, "Invalid subject id");
+    if (!isNonEmptyString(name, { min: 2, max: 80 })) return badRequest(res, "name is required");
+    if (!isHexColor(color)) return badRequest(res, "color must be a valid hex code");
+    if (!isNonEmptyString(icon, { min: 1, max: 10 })) return badRequest(res, "icon is required");
+
+    const rowCount = updateSubject(name.trim(), color, icon.trim(), subjectId, req.userId);
+    if (rowCount === 0) {
       return res.status(404).json({ error: "Subject not found or not yours" });
+    }
     res.json({ success: true });
   } catch (err) {
     console.error(err);
@@ -66,9 +127,13 @@ router.put("/:id", async (req, res) => {
 // DELETE /api/subjects/:id
 router.delete("/:id", async (req, res) => {
   try {
-    const rowCount = await deleteSubject(req.params.id, req.userId);
-    if (rowCount === 0)
+    const subjectId = parsePositiveInt(req.params.id);
+    if (!subjectId) return badRequest(res, "Invalid subject id");
+
+    const rowCount = deleteSubject(subjectId, req.userId);
+    if (rowCount === 0) {
       return res.status(404).json({ error: "Subject not found or not yours" });
+    }
     res.json({ success: true });
   } catch (err) {
     console.error(err);

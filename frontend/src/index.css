@@ -126,4 +126,9 @@ body {
   .apex-settings-panel {
     max-width: 100% !important;
   }
+
+  /* Assistant panel */
+  .apex-assistant-grid {
+    grid-template-columns: 1fr !important;
+  }
 }

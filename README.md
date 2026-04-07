@@ -47,6 +47,16 @@ Create a `.env` file in `backend/`:
 ```
 PORT=4000
 JWT_SECRET=your_super_secret_key_here
+
+# Optional: AI assistant provider (OpenAI-compatible)
+OPENAI_API_KEY=your_api_key_here
+OPENAI_MODEL=gpt-4o-mini
+# Optional override for compatible providers
+# OPENAI_BASE_URL=https://api.openai.com/v1
+
+# Optional: Gemini real-time streaming (free tier available with Google AI Studio key)
+GEMINI_API_KEY=your_google_ai_studio_key
+GEMINI_MODEL=gemini-2.0-flash
 ```
 
 ---

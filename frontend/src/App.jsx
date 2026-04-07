@@ -483,6 +483,188 @@ function AuthScreen({ onAuth }) {
   );
 }
 
+// ─── AI Assistant Panel ─────────────────────────────────────────────────────
+function AssistantPanel({ user, subjects, conceptsMap, stats }) {
+  const [messages, setMessages] = useState([]);
+  const [input, setInput] = useState("");
+  const [suggestions, setSuggestions] = useState([
+    "Make a study plan for me",
+    "Generate a short quiz",
+    "How do I improve weak concepts?",
+  ]);
+  const [sending, setSending] = useState(false);
+
+  const allConcepts = Object.values(conceptsMap).flat();
+  const weakCount = allConcepts.filter((c) => Number(c.mastery) < 60).length;
+  const avgMastery = allConcepts.length
+    ? Math.round(allConcepts.reduce((sum, c) => sum + Number(c.mastery || 0), 0) / allConcepts.length)
+    : 0;
+
+  async function sendMessage(rawText) {
+    const text = (rawText || "").trim();
+    if (!text || sending) return;
+
+    const userId = `user_${Date.now()}`;
+    const assistantId = `assistant_${Date.now()}`;
+    setMessages((prev) => [
+      ...prev,
+      { id: userId, role: "user", text },
+      { id: assistantId, role: "assistant", text: "" },
+    ]);
+    setInput("");
+    setSending(true);
+
+    try {
+      await api.assistantChatStream(text, {
+        onChunk: (chunk) => {
+          setMessages((prev) =>
+            prev.map((m) => (m.id === assistantId ? { ...m, text: m.text + chunk } : m))
+          );
+        },
+      });
+
+      setSuggestions([
+        "Create a weekly study plan",
+        "Generate quiz from weak concepts",
+        "Give me a 30-minute session",
+      ]);
+    } catch (err) {
+      setMessages((prev) => [
+        ...prev.map((m) =>
+          m.id === assistantId ? { ...m, text: `Request failed: ${err.message}` } : m
+        ),
+      ]);
+    } finally {
+      setSending(false);
+    }
+  }
+
+  return (
+    <div style={{ display: "grid", gridTemplateColumns: "1fr 320px", gap: "16px" }} className="apex-assistant-grid">
+      <div style={{ background: "#141414", border: "1px solid rgba(255,255,255,0.07)", borderRadius: "16px", padding: "16px", display: "flex", flexDirection: "column", minHeight: "520px" }}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "12px" }}>
+          <div style={{ fontSize: "12px", letterSpacing: "1.5px", textTransform: "uppercase", color: "rgba(255,255,255,0.45)", fontWeight: 700 }}>AI Assistant</div>
+          <div style={{ fontSize: "11px", color: "rgba(255,255,255,0.3)" }}>Signed in as {user?.name}</div>
+        </div>
+
+        <div style={{ flex: 1, overflowY: "auto", display: "flex", flexDirection: "column", gap: "10px", paddingRight: "4px" }}>
+          {messages.map((m, i) => (
+            <div
+              key={m.id || i}
+              style={{
+                alignSelf: m.role === "user" ? "flex-end" : "flex-start",
+                maxWidth: "80%",
+                background: m.role === "user" ? "rgba(124,58,237,0.22)" : "rgba(255,255,255,0.06)",
+                border: m.role === "user" ? "1px solid rgba(124,58,237,0.4)" : "1px solid rgba(255,255,255,0.08)",
+                color: m.role === "user" ? "#EDE7FF" : "#E8E8E8",
+                borderRadius: "12px",
+                padding: "10px 12px",
+                fontSize: "13px",
+                lineHeight: 1.45,
+                whiteSpace: "pre-wrap",
+              }}
+            >
+              {m.text}
+            </div>
+          ))}
+          {sending && <div style={{ fontSize: "12px", color: "rgba(255,255,255,0.35)" }}>Streaming response...</div>}
+        </div>
+
+        <div style={{ marginTop: "12px" }}>
+          <div style={{ display: "flex", gap: "8px", marginBottom: "8px", flexWrap: "wrap" }}>
+            {suggestions.map((q) => (
+              <button
+                key={q}
+                onClick={() => sendMessage(q)}
+                disabled={sending}
+                style={{
+                  background: "rgba(255,255,255,0.06)",
+                  border: "1px solid rgba(255,255,255,0.1)",
+                  color: "rgba(255,255,255,0.82)",
+                  borderRadius: "999px",
+                  padding: "6px 10px",
+                  fontSize: "11px",
+                  cursor: sending ? "not-allowed" : "pointer",
+                }}
+              >
+                {q}
+              </button>
+            ))}
+          </div>
+          <div style={{ display: "flex", gap: "8px" }}>
+            <input
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  sendMessage(input);
+                }
+              }}
+              placeholder="Ask the assistant anything about your study progress"
+              style={{
+                flex: 1,
+                background: "rgba(255,255,255,0.05)",
+                border: "1px solid rgba(255,255,255,0.12)",
+                borderRadius: "10px",
+                color: "#fff",
+                fontSize: "13px",
+                padding: "11px 12px",
+                outline: "none",
+              }}
+            />
+            <button
+              onClick={() => sendMessage(input)}
+              disabled={sending || !input.trim()}
+              style={{
+                background: "#7c3aed",
+                border: "none",
+                color: "#fff",
+                borderRadius: "10px",
+                padding: "0 14px",
+                fontSize: "12px",
+                fontWeight: 700,
+                cursor: sending || !input.trim() ? "not-allowed" : "pointer",
+              }}
+            >
+              Send
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div style={{ background: "#141414", border: "1px solid rgba(255,255,255,0.07)", borderRadius: "16px", padding: "16px" }}>
+        <div style={{ fontSize: "12px", letterSpacing: "1.5px", textTransform: "uppercase", color: "rgba(255,255,255,0.45)", fontWeight: 700, marginBottom: "12px" }}>
+          Learning Snapshot
+        </div>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
+          {[
+            { label: "Subjects", value: subjects.length },
+            { label: "Concepts", value: allConcepts.length },
+            { label: "Avg Mastery", value: `${avgMastery}%` },
+            { label: "Weak", value: weakCount },
+          ].map((item) => (
+            <div key={item.label} style={{ background: "#0F0F0F", border: "1px solid rgba(255,255,255,0.06)", borderRadius: "10px", padding: "12px" }}>
+              <div style={{ fontSize: "10px", letterSpacing: "1px", color: "rgba(255,255,255,0.35)", marginBottom: "6px", textTransform: "uppercase" }}>{item.label}</div>
+              <div style={{ fontSize: "24px", fontWeight: 700, color: "#fff" }}>{item.value}</div>
+            </div>
+          ))}
+        </div>
+        <div style={{ marginTop: "12px", background: "#0F0F0F", border: "1px solid rgba(255,255,255,0.06)", borderRadius: "10px", padding: "12px" }}>
+          <div style={{ fontSize: "10px", letterSpacing: "1px", color: "rgba(255,255,255,0.35)", marginBottom: "8px", textTransform: "uppercase" }}>Sessions</div>
+          <div style={{ fontSize: "13px", color: "rgba(255,255,255,0.78)", lineHeight: 1.5 }}>
+            Total sessions: {Number(stats?.total_sessions || 0)}
+            <br />
+            Total minutes: {Number(stats?.total_minutes || 0)}
+            <br />
+            Avg score: {Number(stats?.avg_score || 0)}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // ─── Study Session Modal ──────────────────────────────────────────────────────
 function SessionModal({ concept, onClose, onLogged }) {
   const [score, setScore]       = useState(concept.mastery || 50);
@@ -680,7 +862,7 @@ export default function App() {
   const [subjects, setSubjects]         = useState([]);
   const [conceptsMap, setConceptsMap]   = useState({}); // subjectId -> concepts[]
   const [activeSubject, setActiveSubject] = useState(null);
-  const [activeTab, setActiveTab]         = useState("overview"); // "overview" | "subject"
+  const [activeTab, setActiveTab]         = useState("overview"); // "overview" | "assistant" | "settings" | "subject"
   const [selectedConcept, setSelectedConcept] = useState(null);
   const [weekly, setWeekly]             = useState([]);
   const [stats, setStats]               = useState(null);
@@ -794,6 +976,23 @@ export default function App() {
       ...prev,
       [concept.subject_id]: (prev[concept.subject_id] || []).filter(c => c.id !== concept.id),
     }));
+  }
+
+  async function handleDeleteSubject(e, subject) {
+    e.stopPropagation();
+    if (!window.confirm(`Delete "${subject.name}" and all its concepts? This action cannot be undone.`)) return;
+    await api.deleteSubject(subject.id);
+    setSubjects(prev => prev.filter(s => s.id !== subject.id));
+    setConceptsMap(prev => {
+      const updated = { ...prev };
+      delete updated[subject.id];
+      return updated;
+    });
+    if (activeSubject?.id === subject.id) {
+      setActiveSubject(null);
+      setActiveTab("overview");
+      setSelectedConcept(null);
+    }
   }
 
   function handleAuth(u) {
@@ -981,6 +1180,7 @@ export default function App() {
         <div style={{ display:"flex", background:"rgba(255,255,255,0.05)", borderRadius:"12px", padding:"4px", marginBottom:"12px", gap:"4px" }}>
           {[
             { id:"overview", icon:"⊞", label:"Overview" },
+            { id:"assistant", icon:"AI", label:"Assistant" },
             { id:"settings", icon:"⚙", label:"Settings" },
           ].map(tab => (
             <button key={tab.id}
@@ -1005,17 +1205,43 @@ export default function App() {
         <p style={s.sidebarLabel}>SUBJECTS</p>
 
         {subjects.map(sub => (
-          <button key={sub.id} style={{
-            ...s.subjectBtn,
-            ...(activeSubject?.id === sub.id && activeTab === "subject" ? { borderLeft: `3px solid ${sub.color}`, background: "rgba(255,255,255,0.04)" } : {}),
-          }} onClick={() => handleSubjectSelect(sub)}>
-            <span style={{ color: sub.color, fontSize: "15px", width: "20px", textAlign: "center", fontWeight: "700" }}>{sub.icon}</span>
-            <div>
-              <div style={s.subjectName}>{sub.name}</div>
-              <div style={s.subjectCount}>{sub.concept_count ?? 0} concepts</div>
-            </div>
-            <div style={{ width: "6px", height: "6px", borderRadius: "50%", background: sub.color, marginLeft: "auto" }} />
-          </button>
+          <div key={sub.id} style={{ position: "relative", width: "100%" }}>
+            <button style={{
+              ...s.subjectBtn,
+              ...(activeSubject?.id === sub.id && activeTab === "subject" ? { borderLeft: `3px solid ${sub.color}`, background: "rgba(255,255,255,0.04)" } : {}),
+            }} onClick={() => handleSubjectSelect(sub)}>
+              <span style={{ color: sub.color, fontSize: "15px", width: "20px", textAlign: "center", fontWeight: "700" }}>{sub.icon}</span>
+              <div>
+                <div style={s.subjectName}>{sub.name}</div>
+                <div style={s.subjectCount}>{sub.concept_count ?? 0} concepts</div>
+              </div>
+              <div style={{ width: "6px", height: "6px", borderRadius: "50%", background: sub.color, marginLeft: "auto" }} />
+            </button>
+            <button
+              onClick={e => handleDeleteSubject(e, sub)}
+              title="Delete subject"
+              style={{
+                position: "absolute",
+                top: "50%",
+                right: "8px",
+                transform: "translateY(-50%)",
+                background: "rgba(255,80,80,0.1)",
+                border: "1px solid rgba(255,80,80,0.25)",
+                borderRadius: "4px",
+                color: "#FF6B6B",
+                cursor: "pointer",
+                fontSize: "10px",
+                padding: "2px 6px",
+                lineHeight: 1,
+                opacity: 0.7,
+                transition: "opacity 0.2s",
+              }}
+              onMouseEnter={e => e.target.style.opacity = 1}
+              onMouseLeave={e => e.target.style.opacity = 0.7}
+            >
+              ✕
+            </button>
+          </div>
         ))}
 
         <button style={s.addSubjectBtn} onClick={() => setModal("addSubject")}>
@@ -1054,12 +1280,12 @@ export default function App() {
           <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
             <button className="apex-menu-btn" onClick={() => setSidebarOpen(o => !o)}>☰</button>
             <div>
-              <h1 style={s.pageTitle}>{activeTab === "settings" ? "Settings" : activeTab === "overview" ? "Overall Performance" : (activeSubject?.name ?? "Dashboard")}</h1>
+              <h1 style={s.pageTitle}>{activeTab === "settings" ? "Settings" : activeTab === "overview" ? "Overall Performance" : activeTab === "assistant" ? "AI Assistant" : (activeSubject?.name ?? "Dashboard")}</h1>
               <p style={s.pageDate}>{new Date().toLocaleDateString("en-US", { weekday:"long", month:"long", day:"numeric" })}</p>
             </div>
           </div>
           <div style={{ display: "flex", gap: "10px", alignItems: "center" }} className="apex-header-actions">
-            {activeTab !== "overview" && activeTab !== "settings" && (
+            {activeTab === "subject" && (
               <>
                 <button style={s.ghostBtn} onClick={() => setModal("addConcept")}>+ Concept</button>
                 <button style={{ ...s.primaryBtn, background: accent }}
@@ -1123,6 +1349,13 @@ export default function App() {
             stats={stats}
             weekly={weekly}
             user={user}
+          />
+        ) : activeTab === "assistant" ? (
+          <AssistantPanel
+            user={user}
+            subjects={subjects}
+            conceptsMap={conceptsMap}
+            stats={stats}
           />
         ) : (<>
 
